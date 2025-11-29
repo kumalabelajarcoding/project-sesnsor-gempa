@@ -1,0 +1,281 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <title>Riwayat Gempa</title>
+
+  <style>
+    body {
+      font-family: Arial;
+      padding: 20px;
+      background: #eef2f5;
+    }
+
+    table {
+      width: 100%;
+      margin-top: 20px;
+      border-collapse: collapse;
+      background: white;
+    }
+    th, td {
+      border: 1px solid #bbb;
+      padding: 8px;
+      text-align: center;
+    }
+
+    .pagination {
+      margin-top: 20px;
+      text-align: center;
+    }
+
+    .pagination button {
+      padding: 6px 12px;
+      margin: 4px;
+      border: none;
+      background: #4A53FF;
+      color: white;
+      border-radius: 6px;
+      cursor: pointer;
+    }
+
+    #btnBack, #btnExport {
+      padding: 10px 18px;
+      border: none;
+      color: white;
+      border-radius: 8px;
+      margin-right: 10px;
+      cursor: pointer;
+    }
+
+    #btnBack { background:#333; }
+    #btnExport { background:#2ecc71; }
+
+    .filters {
+      margin-top: 15px;
+      padding: 10px;
+      background: #fff;
+      border-radius: 8px;
+      box-shadow: 0 2px 4px rgba(0,0,0,0.05);
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      align-items: center;
+    }
+
+    .filters label {
+      font-size: 14px;
+    }
+
+    .filters input {
+      padding: 4px 6px;
+      border-radius: 4px;
+      border: 1px solid #ccc;
+    }
+
+    .filters button {
+      padding: 6px 12px;
+      border-radius: 6px;
+      border: none;
+      cursor: pointer;
+      background: #4A53FF;
+      color: #fff;
+      font-size: 13px;
+    }
+
+    .filters button:nth-child(5) {
+      background: #7f8c8d;
+    }
+  </style>
+</head>
+<body>
+
+<h2>Riwayat Data Gempa</h2>
+
+<button id="btnBack" onclick="window.location.href='index.html'"> Kembali</button>
+<button id="btnExport">Download CSV</button>
+
+<div class="filters">
+  <label>Tanggal:
+    <input type="date" id="filterDate">
+  </label>
+  <label>Jam dari:
+    <input type="time" id="filterTimeFrom">
+  </label>
+  <label>Jam sampai:
+    <input type="time" id="filterTimeTo">
+  </label>
+  <button onclick="applyFilter()">Cari</button>
+  <button onclick="resetFilter()">Reset</button>
+</div>
+
+<table>
+  <thead>
+    <tr>
+      <th>Waktu</th>
+      <th>MPU1</th>
+      <th>MPU2</th>
+      <th>AVG</th>
+      <th>Level</th>
+      <th>Aksi</th>
+    </tr>
+  </thead>
+  <tbody id="logBody"></tbody>
+</table>
+
+<div class="pagination">
+  <button onclick="prevPage()">Prev</button>
+  <span id="pageInfo"></span>
+  <button onclick="nextPage()">Next</button>
+  <button onclick="deleteCurrentPage()">Hapus Halaman Ini</button>
+</div>
+
+<script>
+  let logs = JSON.parse(localStorage.getItem("gempaLogs") || "[]");
+
+  let rowsPerPage = 10;
+  let currentPage = 1;
+
+  function getFilteredLogsWithIndex() {
+    let dateInput = document.getElementById("filterDate").value;
+    let timeFrom = document.getElementById("filterTimeFrom").value;
+    let timeTo = document.getElementById("filterTimeTo").value;
+
+    // mapping ke index asli di array logs
+    let enriched = logs.map((log, originalIndex) => ({ log, originalIndex }));
+
+    // filter berdasarkan tanggal & jam
+    enriched = enriched.filter(({ log }) => {
+      let d = new Date(log.waktu);
+      if (dateInput) {
+        let y = d.getFullYear();
+        let m = String(d.getMonth() + 1).padStart(2, "0");
+        let day = String(d.getDate()).padStart(2, "0");
+        let isoDate = `${y}-${m}-${day}`;
+        if (isoDate !== dateInput) return false;
+      }
+
+      if (timeFrom || timeTo) {
+        let hh = String(d.getHours()).padStart(2, "0");
+        let mm = String(d.getMinutes()).padStart(2, "0");
+        let timeStr = `${hh}:${mm}`;
+        if (timeFrom && timeStr < timeFrom) return false;
+        if (timeTo && timeStr > timeTo) return false;
+      }
+
+      return true;
+    });
+
+    // urutkan dari waktu terbaru ke lama
+    enriched.sort((a, b) => new Date(b.log.waktu) - new Date(a.log.waktu));
+
+    return enriched;
+  }
+
+  function renderTable() {
+    let filtered = getFilteredLogsWithIndex();
+    let totalPages = Math.max(1, Math.ceil(filtered.length / rowsPerPage));
+    if (currentPage > totalPages) currentPage = totalPages;
+
+    let start = (currentPage - 1) * rowsPerPage;
+    let end = start + rowsPerPage;
+
+    let pageData = filtered.slice(start, end);
+
+    logBody.innerHTML = "";
+
+    pageData.forEach(({ log, originalIndex }) => {
+      logBody.innerHTML += `
+        <tr>
+          <td>${log.waktu}</td>
+          <td>${log.m1.toFixed(3)}</td>
+          <td>${log.m2.toFixed(3)}</td>
+          <td>${log.avg.toFixed(3)}</td>
+          <td>${log.level}</td>
+          <td><button onclick="deleteLog(${originalIndex})">Hapus</button></td>
+        </tr>
+      `;
+    });
+
+    pageInfo.textContent = `Page ${currentPage} / ${totalPages}`;
+  }
+
+  function prevPage() {
+    if (currentPage > 1) {
+      currentPage--;
+      renderTable();
+    }
+  }
+
+  function nextPage() {
+    let filtered = getFilteredLogsWithIndex();
+    let maxPage = Math.max(1, Math.ceil(filtered.length / rowsPerPage));
+    if (currentPage < maxPage) {
+      currentPage++;
+      renderTable();
+    }
+  }
+
+  function applyFilter() {
+    currentPage = 1;
+    renderTable();
+  }
+
+  function resetFilter() {
+    document.getElementById("filterDate").value = "";
+    document.getElementById("filterTimeFrom").value = "";
+    document.getElementById("filterTimeTo").value = "";
+    currentPage = 1;
+    renderTable();
+  }
+
+  function deleteLog(index) {
+    if (!confirm("Hapus data ini?")) return;
+    logs.splice(index, 1);
+    localStorage.setItem("gempaLogs", JSON.stringify(logs));
+    renderTable();
+  }
+
+  function deleteCurrentPage() {
+    if (!confirm("Hapus semua data di halaman ini?")) return;
+
+    // ambil data terfilter beserta index asli, urut terbaru -> lama
+    let filtered = getFilteredLogsWithIndex();
+    let start = (currentPage - 1) * rowsPerPage;
+    let end = start + rowsPerPage;
+    let pageData = filtered.slice(start, end);
+
+    // kumpulkan index asli dari item di halaman ini
+    let indexes = pageData.map(({ originalIndex }) => originalIndex);
+    // urutkan menurun agar splice tidak menggeser index yang belum dihapus
+    indexes.sort((a, b) => b - a);
+
+    indexes.forEach(i => {
+      if (i >= 0 && i < logs.length) {
+        logs.splice(i, 1);
+      }
+    });
+
+    localStorage.setItem("gempaLogs", JSON.stringify(logs));
+    // setelah penghapusan, kembalikan ke halaman 1 agar aman
+    currentPage = 1;
+    renderTable();
+  }
+
+  renderTable();
+
+  btnExport.onclick = () => {
+    let csv = "Waktu,MPU1,MPU2,AVG,Level\n";
+    logs.forEach(r => 
+      csv += `${r.waktu},${r.m1},${r.m2},${r.avg},${r.level}\n`
+    );
+
+    let blob = new Blob([csv], { type: "text/csv" });
+    let a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = "riwayat_gempa.csv";
+    a.click();
+  };
+</script>
+
+</body>
+</html>
